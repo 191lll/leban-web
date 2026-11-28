@@ -194,8 +194,15 @@ input[type=time],select{background:#FFF;color:var(--ink);border:1px solid var(--
 <div id=&quot;status&quot;>连上机器人后，请关闭手机移动数据。</div>
 
 <script>
+var IS_DEVICE = (location.hostname === '192.168.4.1');
 function say(msg,cls){var s=document.getElementById('status');if(!s)return;s.className=cls||'';s.textContent=msg;}
+function guard(){
+  if(IS_DEVICE) return true;
+  say('界面预览：尚未连接机器人，指令没有发送。真正控制请手机连 DeskRobot 热点后访问 192.168.4.1','err');
+  return false;
+}
 function go(c,name){
+  if(!guard())return;
   say('正在发送：'+name);
   fetch(c,{cache:'no-store'}).then(function(r){
     if(!r.ok) throw new Error('bad'); return r.text();
@@ -209,6 +216,7 @@ function setOledUI(on){
   if(e) e.textContent=on?'亮着':'已熄灭';
 }
 function oledToggle(){
+  if(!guard())return;
   say('正在切换屏幕');
   fetch('/oled',{cache:'no-store'}).then(function(r){
     if(!r.ok) throw new Error('bad'); return r.text();
@@ -220,21 +228,33 @@ function oledToggle(){
 }
 function spdShow(){ document.getElementById('spdval').textContent=document.getElementById('spd').value; }
 function toggleIdle(){
+  if(!guard())return;
   say('正在切换');
-  fetch('/toggleidle',{cache:'no-store'}).then(function(r){return r.text();})
-  .then(function(t){ say((t==='CLOCK')?'已切换到：大时钟':'已切换到：笑脸','ok'); })
+  fetch('/toggleidle',{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('bad'); return r.text();
+  }).then(function(t){ say((t==='CLOCK')?'已切换到：大时钟':'已切换到：笑脸','ok'); })
   .catch(function(){ say('没有送到，请关闭手机移动数据再试','err'); });
 }
 function saveSpd(){
+  if(!guard())return;
   var v=document.getElementById('spd').value;
-  fetch('/spd?val='+v,{cache:'no-store'}).then(function(r){return r.text();})
-  .then(function(t){ document.getElementById('spdval').textContent=t; say('速度已保存：'+t,'ok'); });
+  fetch('/spd?val='+v,{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('bad'); return r.text();
+  }).then(function(t){
+    var ok=(t.length<10 &amp;&amp; t.indexOf('<')<0);
+    document.getElementById('spdval').textContent=ok?t:v;
+    if(ok) say('速度已保存：'+t,'ok');
+  }).catch(function(){ say('保存失败，请关闭手机移动数据再试','err'); });
 }
 function syncTime(){
+  if(!guard())return;
   var d=new Date(), h=d.getHours(), m=d.getMinutes();
   say('正在校对时间');
-  fetch('/settime?h='+h+'&amp;m='+m,{cache:'no-store'}).then(function(r){return r.text();})
-  .then(function(t){
+  fetch('/settime?h='+h+'&amp;m='+m,{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('bad'); return r.text();
+  }).then(function(t){
+    var ok=(t.length<10 &amp;&amp; t.indexOf('<')<0);
+    if(!ok){ say('校对失败：返回内容异常','err'); return; }
     say('时间已校对：'+t,'ok');
     document.getElementById('robottime').textContent=t;
   }).catch(function(){ say('校对失败，请关闭手机移动数据再试','err'); });
@@ -259,6 +279,7 @@ function buildSched(s){
   }
 }
 function saveSched(){
+  if(!guard())return;
   var blob=[];
   for(var i=0;i<6;i++){
     var tv=document.getElementById('st'+i).value||'';
@@ -270,24 +291,30 @@ function saveSched(){
     blob.push(p2(hh)+':'+p2(mm)+':'+t+':'+en);
   }
   say('正在保存时间表');
-  fetch('/schedsave?s='+encodeURIComponent(blob.join(',')),{cache:'no-store'}).then(function(r){return r.text();})
-  .then(function(t){ say('已保存 '+t+' 条提醒','ok'); })
+  fetch('/schedsave?s='+encodeURIComponent(blob.join(',')),{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('bad'); return r.text();
+  }).then(function(t){ say('已保存 '+t+' 条提醒','ok'); })
   .catch(function(){ say('保存失败','err'); });
 }
 function saveQuiet(){
+  if(!guard())return;
   var s=document.getElementById('qs').value+'-'+document.getElementById('qe').value+(document.getElementById('qen').checked?':1':':0');
   say('正在保存免打扰设置');
-  fetch('/quietsave?s='+encodeURIComponent(s),{cache:'no-store'}).then(function(r){return r.text();})
-  .then(function(t){ say('免打扰已保存'+(t.slice(12)==='1'?'（已启用）':'（已关闭）'),'ok'); })
+  fetch('/quietsave?s='+encodeURIComponent(s),{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('bad'); return r.text();
+  }).then(function(t){ say('免打扰已保存'+(t.slice(12)==='1'?'（已启用）':'（已关闭）'),'ok'); })
   .catch(function(){ say('保存失败','err'); });
 }
 var pollBusy=false;
 function poll(){
   if(pollBusy || document.hidden) return;
   pollBusy=true;
-  fetch('/wifistat',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+  fetch('/wifistat',{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('bad');
+    return r.json();
+  }).then(function(j){
     if(!spdInit &amp;&amp; j.spd){spdInit=true;document.getElementById('spd').value=j.spd;spdShow();}
-    if(j.time){document.getElementById('robottime').textContent=j.time;}
+    if(j.time &amp;&amp; String(j.time).length<10){document.getElementById('robottime').textContent=j.time;}
     if(!schedInit &amp;&amp; j.sched){schedInit=true;buildSched(j.sched.split(','));}
     if(!quietInit &amp;&amp; j.quiet){quietInit=true;
       document.getElementById('qs').value=j.quiet.slice(0,5);
@@ -316,9 +343,13 @@ function poll(){
     }
   }).catch(function(){}).then(function(){pollBusy=false;});
 }
-setInterval(poll,15000); poll();
-document.addEventListener('visibilitychange',function(){ if(!document.hidden) poll(); });
-syncTime();
+if(IS_DEVICE){
+  setInterval(poll,15000); poll();
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) poll(); });
+  syncTime();
+}else{
+  say('界面预览模式：可以看界面和动画；控制功能需手机连 DeskRobot 热点后访问 192.168.4.1');
+}
 </script>
 </body></html>
 "></iframe>
